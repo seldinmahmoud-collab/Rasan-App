@@ -1,0 +1,56 @@
+# Keep this file aligned with .gitignore because EAS uses it instead of .gitignore.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env.*
+!.env.example
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# Local screenshots of RASAN design and product concepts; retained in the workspace.
+assets/Screenshot_20260918_011456_com_hihonor_photos_SinglePhotoActivity.jpg
+assets/Screenshot_20261101_163653_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163705_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163711_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163716_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163725_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163730_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163736_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163742_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163747_com_openai_chatgpt_MainActivity.jpg

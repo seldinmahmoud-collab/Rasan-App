@@ -3,8 +3,20 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
+      "env": {
+        "APP_VARIANT": "staging",
+        "EXPO_PUBLIC_APP_VARIANT": "staging"
+      },
       "android": {
         "buildType": "apk"
+      }
+    },
+    "staging": {
+      "extends": "preview",
+      "environment": "preview",
+      "env": {
+        "APP_VARIANT": "staging",
+        "EXPO_PUBLIC_APP_VARIANT": "staging"
       }
     }
   }

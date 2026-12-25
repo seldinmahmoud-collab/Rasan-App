@@ -2,13 +2,15 @@
   "expo": {
     "name": "RASAN",
     "slug": "rasan",
+    "scheme": "rasan",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      "expo-image"
     ],
     "ios": {
       "supportsTablet": true
