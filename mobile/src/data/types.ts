@@ -55,6 +55,11 @@ export type StoreProduct = {
   };
 };
 
+export type StoreProductCard = Pick<
+  StoreProduct,
+  'id' | 'title' | 'description' | 'availableForSale' | 'photos' | 'price' | 'maxPrice'
+>;
+
 export type StoreProductVariant = {
   id: string;
   title: string;
@@ -103,7 +108,7 @@ export type StoreCollection = {
 };
 
 export type StoreProductPage = {
-  products: StoreProduct[];
+  products: StoreProductCard[];
   hasNextPage: boolean;
   endCursor: string | null;
 };
@@ -111,17 +116,23 @@ export type StoreProductPage = {
 export type StorefrontLanguage = 'EN' | 'AR';
 
 export type ProductProvider = {
-  listCollections: (countryCode: CountryCode, language: StorefrontLanguage) => Promise<StoreCollection[]>;
+  listCollections: (
+    countryCode: CountryCode,
+    language: StorefrontLanguage,
+    options?: { refresh?: boolean },
+  ) => Promise<StoreCollection[]>;
   listProducts: (
     countryCode: CountryCode,
     language: StorefrontLanguage,
-    options?: { collectionId?: string; after?: string },
+    options?: { collectionId?: string; after?: string; refresh?: boolean },
   ) => Promise<StoreProductPage>;
   getProductById: (
     id: string,
     countryCode: CountryCode,
     language: StorefrontLanguage,
+    options?: { refresh?: boolean },
   ) => Promise<StoreProduct | null>;
+  clearCatalogCache: (countryCode: CountryCode, language: StorefrontLanguage) => void;
 };
 
 export type StoreCartProvider = {

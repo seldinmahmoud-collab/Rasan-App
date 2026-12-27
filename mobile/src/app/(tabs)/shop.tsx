@@ -1,41 +1,38 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Linking,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { ImageGallery, PageHeader } from '../../components/Marketplace';
+import { ShopProductGallery } from '../../components/ShopProductGallery';
 import { TypographyText as Text } from '../../components/TypographyText';
 import { useAppSettings } from '../../context/AppSettings';
 import { useShopCart } from '../../context/ShopCart';
 import { illustrativeHorsePhotos } from '../../data/illustrativeImages';
-import type { StoreCollection, StoreProduct } from '../../data/types';
+import type { StoreCollection, StoreProductCard } from '../../data/types';
 import { shopifyStorefrontProvider } from '../../data/shopifyStorefrontProvider';
 import { homeColors as palette, spacing } from '../../theme';
 
-function ProductCard({
+const ProductCard = memo(function ProductCard({
   product,
   locale,
   unavailableLabel,
   priceUnavailableLabel,
-  priceNeedsReviewLabel,
-  backorderLabel,
-  inStockLabel,
   viewProductLabel,
 }: {
-  product: StoreProduct;
+  product: StoreProductCard;
   locale: string;
   unavailableLabel: string;
   priceUnavailableLabel: string;
-  priceNeedsReviewLabel: string;
-  backorderLabel: string;
-  inStockLabel: string;
   viewProductLabel: string;
 }) {
   const minAmount = Number(product.price.amount);
@@ -50,23 +47,13 @@ function ProductCard({
       ? formatPrice(minAmount)
       : `${formatPrice(minAmount)} – ${formatPrice(maxAmount)}`
     : priceUnavailableLabel;
-  const canPurchase = product.availableForSale && product.hasPricedAvailableVariant;
-  const availability = !canPurchase
-    ? unavailableLabel
-    : product.hasPricedInStockVariant
-      ? inStockLabel
-      : backorderLabel;
+  const available = product.availableForSale;
 
   return (
-    <Pressable
-      style={styles.productCard}
-      onPress={() => router.push({ pathname: '/product/[id]', params: { id: product.id } })}
-      accessibilityRole="button"
-      accessibilityLabel={`${viewProductLabel}: ${product.title}`}
-    >
+    <View style={styles.productCard}>
       <View style={styles.productPhotoFrame}>
-        <ImageGallery photos={product.photos} style={styles.productGallery} />
-        {!canPurchase ? (
+        <ShopProductGallery photos={product.photos} style={styles.productGallery} />
+        {!available ? (
           <View style={styles.unavailableBadge}>
             <Text style={styles.unavailableBadgeText}>{unavailableLabel}</Text>
           </View>
@@ -77,40 +64,43 @@ function ProductCard({
           {product.title}
         </Text>
         <Text style={styles.productPrice}>{price}</Text>
-        <Text style={[styles.productAvailabilityNote, canPurchase && styles.productAvailabilityAvailable]}>
-          {availability}
-        </Text>
-        {!product.hasPricedAvailableVariant ? (
-          <Text style={styles.productAvailabilityNote}>{priceNeedsReviewLabel}</Text>
-        ) : null}
+        {!available ? <Text style={styles.productAvailabilityNote}>{unavailableLabel}</Text> : null}
         {product.description ? (
           <Text numberOfLines={3} style={[styles.productDescription, locale === 'ar' && styles.rtlText]}>
             {product.description}
           </Text>
         ) : null}
-        <View style={styles.productLinkOuter}>
+        <Pressable
+          style={styles.productLinkOuter}
+          onPress={() => router.push({ pathname: '/product/[id]', params: { id: product.id } })}
+          accessibilityRole="button"
+          accessibilityLabel={`${viewProductLabel}: ${product.title}`}
+        >
           <LinearGradient
-            colors={canPurchase ? ['#E6C98D', palette.gold, '#C7A363'] : [palette.panel, palette.panel]}
+            colors={available ? ['#E6C98D', palette.gold, '#C7A363'] : [palette.panel, palette.panel]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={[styles.productLink, !canPurchase && styles.productLinkUnavailable]}
+            style={[styles.productLink, !available && styles.productLinkUnavailable]}
           >
-            <Text style={[styles.productLinkText, !canPurchase && styles.productLinkTextUnavailable]}>
+            <Text style={[styles.productLinkText, !available && styles.productLinkTextUnavailable]}>
               {viewProductLabel}
             </Text>
             <Text style={styles.productLinkArrow}>›</Text>
           </LinearGradient>
-        </View>
+        </Pressable>
       </View>
-    </Pressable>
+    </View>
   );
-}
+});
 
 export default function ShopScreen() {
   const { t, locale, country } = useAppSettings();
   const { cart } = useShopCart();
+  const productListRef = useRef<FlatList<StoreProductCard>>(null);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadingMoreRef = useRef(false);
   const collectionsRequestKey = `${country.flag}:${locale}:${retryCount}`;
   const productsRequestKey = `${collectionsRequestKey}:${selectedCollectionId ?? 'all'}`;
   const language = locale === 'ar' ? 'AR' : 'EN';
@@ -122,7 +112,7 @@ export default function ShopScreen() {
   }>(() => ({ key: collectionsRequestKey, collections: [], loading: true }));
   const [productResult, setProductResult] = useState<{
     key: string;
-    products: StoreProduct[];
+    products: StoreProductCard[];
     loading: boolean;
     loadingMore: boolean;
     hasNextPage: boolean;
@@ -171,6 +161,7 @@ export default function ShopScreen() {
       collectionId: selectedCollectionId ?? undefined,
     }).then((page) => {
       if (active) {
+        setRefreshing(false);
         setProductResult({
           key: productsRequestKey,
           ...page,
@@ -180,6 +171,7 @@ export default function ShopScreen() {
       }
     }).catch((requestError: unknown) => {
       if (active) {
+        setRefreshing(false);
         setProductResult({
           key: productsRequestKey,
           products: [],
@@ -209,8 +201,9 @@ export default function ShopScreen() {
     };
   const { products, loading, loadingMore, hasNextPage, endCursor, error } = shopState;
 
-  const loadMoreProducts = async () => {
-    if (!hasNextPage || !endCursor || loadingMore || loading) return;
+  const loadMoreProducts = useCallback(async () => {
+    if (!hasNextPage || !endCursor || loadingMore || loading || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     setProductResult((current) => current.key === productsRequestKey
       ? { ...current, loadingMore: true, error: undefined }
       : current);
@@ -237,8 +230,26 @@ export default function ShopScreen() {
           error: requestError instanceof Error ? requestError : new Error(String(requestError)),
         }
         : current);
+    } finally {
+      loadingMoreRef.current = false;
     }
-  };
+  }, [country.flag, endCursor, hasNextPage, language, loading, loadingMore, productsRequestKey, selectedCollectionId]);
+
+  const refreshCatalog = useCallback(() => {
+    shopifyStorefrontProvider.clearCatalogCache(country.flag, language);
+    setRefreshing(true);
+    setRetryCount((count) => count + 1);
+  }, [country.flag, language]);
+
+  const renderProductCard = useCallback(({ item }: { item: StoreProductCard }) => (
+    <ProductCard
+      product={item}
+      locale={`${locale}-${country.flag}`}
+      unavailableLabel={t('unavailable')}
+      priceUnavailableLabel={t('priceUnavailable')}
+      viewProductLabel={t('viewProduct')}
+    />
+  ), [country.flag, locale, t]);
 
   return (
     <View style={styles.screen}>
@@ -247,174 +258,192 @@ export default function ShopScreen() {
         cartLabel={t('cart')}
         onCartPress={() => router.push('/cart')}
       />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        <View style={styles.hero}>
-          <ImageGallery
-            photos={[{ url: illustrativeHorsePhotos.arabian, altText: t('illustrativePhotography') }]}
-            style={styles.heroImage}
+      <FlatList
+        ref={productListRef}
+        data={products}
+        keyExtractor={(product) => product.id}
+        renderItem={renderProductCard}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
+        updateCellsBatchingPeriod={50}
+        windowSize={5}
+        removeClippedSubviews
+        onEndReached={loadMoreProducts}
+        onEndReachedThreshold={0.5}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refreshCatalog}
+            tintColor={palette.gold}
+            colors={[palette.gold]}
           />
-          <LinearGradient
-            colors={['rgba(5, 20, 14, 0.12)', 'rgba(5, 20, 14, 0.45)', 'rgba(5, 20, 14, 0.92)']}
-            locations={[0, 0.44, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.heroContent}>
-            <Text style={styles.eyebrow}>RASAN  /  EQUESTRIAN LIFESTYLE</Text>
-            <Text variant="display" style={[styles.heroTitle, locale === 'ar' && styles.rtlText]}>
-              {t('shopTitle')}
-            </Text>
-            <Text style={[styles.heroSubtitle, locale === 'ar' && styles.rtlText]}>
-              {t('shopBody')}
-            </Text>
-            <Text style={styles.photoDisclosure}>{t('illustrativePhotography')}</Text>
-          </View>
-        </View>
+        }
+        ListHeaderComponent={(
+          <View>
+            <View style={styles.hero}>
+              <ImageGallery
+                photos={[{ url: illustrativeHorsePhotos.arabian, altText: t('illustrativePhotography') }]}
+                style={styles.heroImage}
+              />
+              <LinearGradient
+                colors={['rgba(5, 20, 14, 0.12)', 'rgba(5, 20, 14, 0.45)', 'rgba(5, 20, 14, 0.92)']}
+                locations={[0, 0.44, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.heroContent}>
+                <Text style={styles.eyebrow}>RASAN  /  EQUESTRIAN LIFESTYLE</Text>
+                <Text variant="display" style={[styles.heroTitle, locale === 'ar' && styles.rtlText]}>
+                  {t('shopTitle')}
+                </Text>
+                <Text style={[styles.heroSubtitle, locale === 'ar' && styles.rtlText]}>
+                  {t('shopBody')}
+                </Text>
+                <Text style={styles.photoDisclosure}>{t('illustrativePhotography')}</Text>
+              </View>
+            </View>
 
-        <View style={[styles.collectionHeading, locale === 'ar' && styles.rowReverse]}>
-          <View style={styles.headingCopy}>
-            <Text style={styles.sectionEyebrow}>{t('shopLink').toUpperCase()}</Text>
-            <Text variant="display" style={[styles.sectionTitle, locale === 'ar' && styles.rtlText]}>
-              {t('shopCollection')}
-            </Text>
-          </View>
-          <View style={styles.marketPill}>
-            <Text style={styles.marketText}>{country.flag}</Text>
-          </View>
-        </View>
+            <View style={[styles.collectionHeading, locale === 'ar' && styles.rowReverse]}>
+              <View style={styles.headingCopy}>
+                <Text style={styles.sectionEyebrow}>{t('shopLink').toUpperCase()}</Text>
+                <Text variant="display" style={[styles.sectionTitle, locale === 'ar' && styles.rtlText]}>
+                  {t('shopCollection')}
+                </Text>
+              </View>
+              <View style={styles.marketPill}>
+                <Text style={styles.marketText}>{country.flag}</Text>
+              </View>
+            </View>
 
-        <View style={[styles.catalogPill, locale === 'ar' && styles.rowReverse]}>
-          <Text style={styles.catalogIcon}>◇</Text>
-          <Text style={[styles.catalogText, locale === 'ar' && styles.rtlText]}>
-            {t('shopifyCatalog')}
-          </Text>
-          <Text style={styles.catalogMarket}>{country.name}</Text>
-        </View>
-        <Text style={[styles.commerceDisclosure, locale === 'ar' && styles.rtlText]}>
-          {t('shopCommerceNotice')}
-        </Text>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.collectionFilters}
-          accessibilityLabel={t('shopCollectionFilters')}
-        >
-          <Pressable
-            onPress={() => setSelectedCollectionId(null)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selectedCollectionId === null }}
-            style={[styles.collectionChip, selectedCollectionId === null && styles.collectionChipSelected]}
-          >
-            <Text style={[styles.collectionChipText, selectedCollectionId === null && styles.collectionChipTextSelected]}>
-              {t('allProducts')}
-            </Text>
-          </Pressable>
-          {collectionState.collections.map((collection) => (
-            <Pressable
-              key={collection.id}
-              onPress={() => setSelectedCollectionId(collection.id)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: selectedCollectionId === collection.id }}
-              style={[styles.collectionChip, selectedCollectionId === collection.id && styles.collectionChipSelected]}
-            >
-              <Text style={[styles.collectionChipText, selectedCollectionId === collection.id && styles.collectionChipTextSelected]}>
-                {collection.title}
+            <View style={[styles.catalogPill, locale === 'ar' && styles.rowReverse]}>
+              <Text style={styles.catalogIcon}>◇</Text>
+              <Text style={[styles.catalogText, locale === 'ar' && styles.rtlText]}>
+                {t('shopifyCatalog')}
               </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        {collectionState.loading ? (
-          <View style={styles.notice}>
-            <ActivityIndicator color={palette.gold} />
-            <Text style={styles.noticeText}>{t('shopCollectionsLoading')}</Text>
+              <Text style={styles.catalogMarket}>{country.name}</Text>
+            </View>
+            <Text style={[styles.commerceDisclosure, locale === 'ar' && styles.rtlText]}>
+              {t('shopCommerceNotice')}
+            </Text>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.collectionFilters}
+              accessibilityLabel={t('shopCollectionFilters')}
+            >
+              <Pressable
+                onPress={() => {
+                  setSelectedCollectionId(null);
+                  productListRef.current?.scrollToOffset({ offset: 0, animated: false });
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedCollectionId === null }}
+                style={[styles.collectionChip, selectedCollectionId === null && styles.collectionChipSelected]}
+              >
+                <Text style={[styles.collectionChipText, selectedCollectionId === null && styles.collectionChipTextSelected]}>
+                  {t('allProducts')}
+                </Text>
+              </Pressable>
+              {collectionState.collections.map((collection) => (
+                <Pressable
+                  key={collection.id}
+                  onPress={() => {
+                    setSelectedCollectionId(collection.id);
+                    productListRef.current?.scrollToOffset({ offset: 0, animated: false });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedCollectionId === collection.id }}
+                  style={[styles.collectionChip, selectedCollectionId === collection.id && styles.collectionChipSelected]}
+                >
+                  <Text style={[styles.collectionChipText, selectedCollectionId === collection.id && styles.collectionChipTextSelected]}>
+                    {collection.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {collectionState.loading ? (
+              <View style={styles.notice}>
+                <ActivityIndicator color={palette.gold} />
+                <Text style={styles.noticeText}>{t('shopCollectionsLoading')}</Text>
+              </View>
+            ) : null}
+            {collectionState.error ? (
+              <View style={styles.notice}>
+                <Text style={styles.noticeText}>{`${t('shopCollectionsError')} ${collectionState.error.message}`}</Text>
+                <Pressable onPress={refreshCatalog} accessibilityRole="button">
+                  <Text style={styles.retryText}>{t('shopRetry')}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {loading ? (
+              <View style={styles.notice}>
+                <ActivityIndicator color={palette.gold} />
+                <Text style={styles.noticeText}>{t('shopLoading')}</Text>
+              </View>
+            ) : null}
+            {error ? (
+              <View style={styles.notice}>
+                <Text style={styles.noticeText}>{`${t('shopError')} ${error.message}`}</Text>
+                <Pressable onPress={refreshCatalog} accessibilityRole="button">
+                  <Text style={styles.retryText}>{t('shopRetry')}</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-        {collectionState.error ? (
-          <View style={styles.notice}>
-            <Text style={styles.noticeText}>{`${t('shopCollectionsError')} ${collectionState.error.message}`}</Text>
-            <Pressable onPress={() => setRetryCount((count) => count + 1)} accessibilityRole="button">
-              <Text style={styles.retryText}>{t('shopRetry')}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {loading ? (
-          <View style={styles.notice}>
-            <ActivityIndicator color={palette.gold} />
-            <Text style={styles.noticeText}>{t('shopLoading')}</Text>
-          </View>
-        ) : null}
-        {error ? (
-          <View style={styles.notice}>
-            <Text style={styles.noticeText}>{`${t('shopError')} ${error.message}`}</Text>
-            <Pressable onPress={() => setRetryCount((count) => count + 1)} accessibilityRole="button">
-              <Text style={styles.retryText}>{t('shopRetry')}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {!loading && !error && products.length === 0 ? (
+        )}
+        ListEmptyComponent={!loading && !error ? (
           <View style={styles.notice}>
             <Text style={styles.noticeText}>{t('shopEmpty')}</Text>
           </View>
-        ) : null}
-        {!loading && !error && products.length > 0 ? (
-          <View style={styles.productList}>
-            {products.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                locale={`${locale}-${country.flag}`}
-                unavailableLabel={t('unavailable')}
-                priceUnavailableLabel={t('priceUnavailable')}
-                priceNeedsReviewLabel={t('priceNeedsReview')}
-                backorderLabel={t('availableOnBackorder')}
-                inStockLabel={t('inStock')}
-                viewProductLabel={t('viewProduct')}
-              />
-            ))}
-          </View>
-        ) : null}
-        {hasNextPage ? (
-          <Pressable
-            onPress={loadMoreProducts}
-            accessibilityRole="button"
-            disabled={loadingMore || loading}
-            style={styles.loadMoreButton}
-          >
-            {loadingMore ? <ActivityIndicator color={palette.gold} /> : null}
-            <Text style={styles.loadMoreText}>{loadingMore ? t('shopLoadingMore') : t('shopLoadMore')}</Text>
-          </Pressable>
-        ) : null}
+        ) : undefined}
+        ListFooterComponent={(
+          <View>
+            {hasNextPage ? (
+              <Pressable
+                onPress={loadMoreProducts}
+                accessibilityRole="button"
+                disabled={loadingMore || loading}
+                style={styles.loadMoreButton}
+              >
+                {loadingMore ? <ActivityIndicator color={palette.gold} /> : null}
+                <Text style={styles.loadMoreText}>{loadingMore ? t('shopLoadingMore') : t('shopLoadMore')}</Text>
+              </Pressable>
+            ) : null}
 
-        <View style={styles.storeLinkPanel}>
-          <View style={styles.storeLinkCopy}>
-            <Text variant="display" style={[styles.storeLinkTitle, locale === 'ar' && styles.rtlText]}>
-              {t('shopTitle')}
-            </Text>
-            <Text style={[styles.storeLinkNote, locale === 'ar' && styles.rtlText]}>
-              {t('shopLeaveNotice')}
-            </Text>
+            <View style={styles.storeLinkPanel}>
+              <View style={styles.storeLinkCopy}>
+                <Text variant="display" style={[styles.storeLinkTitle, locale === 'ar' && styles.rtlText]}>
+                  {t('shopTitle')}
+                </Text>
+                <Text style={[styles.storeLinkNote, locale === 'ar' && styles.rtlText]}>
+                  {t('shopLeaveNotice')}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  void Linking.openURL('https://www.rasanuae.com').catch(() => {
+                    Alert.alert('Unable to open the shop', 'Please try again later.');
+                  });
+                }}
+                accessibilityRole="link"
+                style={styles.storeButtonOuter}
+              >
+                <LinearGradient
+                  colors={['#E6C98D', palette.gold, '#C7A363']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.storeButton}
+                >
+                  <Text style={styles.storeButtonText}>{t('shopButton')}</Text>
+                  <Text style={styles.storeButtonArrow}>↗</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
           </View>
-          <Pressable
-            onPress={() => {
-              void Linking.openURL('https://www.rasanuae.com').catch(() => {
-                Alert.alert('Unable to open the shop', 'Please try again later.');
-              });
-            }}
-            accessibilityRole="link"
-            style={styles.storeButtonOuter}
-          >
-            <LinearGradient
-              colors={['#E6C98D', palette.gold, '#C7A363']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.storeButton}
-            >
-              <Text style={styles.storeButtonText}>{t('shopButton')}</Text>
-              <Text style={styles.storeButtonArrow}>↗</Text>
-            </LinearGradient>
-          </Pressable>
-        </View>
-      </ScrollView>
+        )}
+      />
     </View>
   );
 }
@@ -508,7 +537,6 @@ const styles = StyleSheet.create({
   },
   noticeText: { flex: 1, color: palette.ivory, fontSize: 10, lineHeight: 16 },
   retryText: { color: palette.gold, fontSize: 10, fontWeight: '700' },
-  productList: { paddingHorizontal: spacing.page, paddingTop: 10 },
   loadMoreButton: {
     minHeight: 42,
     flexDirection: 'row',
@@ -549,10 +577,8 @@ const styles = StyleSheet.create({
   productTitle: { color: palette.ivory, fontSize: 22, lineHeight: 27 },
   productPrice: { color: palette.gold, fontSize: 13, fontWeight: '700', marginTop: 7 },
   productAvailabilityNote: { color: palette.muted, fontSize: 9, lineHeight: 14, marginTop: 5 },
-  productAvailabilityAvailable: { color: palette.gold },
   productDescription: { color: palette.muted, fontSize: 10, lineHeight: 16, marginTop: 8 },
   productLinkOuter: { alignSelf: 'stretch', borderRadius: 22, overflow: 'hidden', marginTop: 13 },
-  productLinkOuterDisabled: { opacity: 0.78 },
   productLink: {
     minHeight: 42,
     flexDirection: 'row',

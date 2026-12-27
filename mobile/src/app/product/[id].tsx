@@ -9,11 +9,13 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { ImageGallery, PageHeader } from '../../components/Marketplace';
+import { PageHeader } from '../../components/Marketplace';
+import { ShopProductGallery } from '../../components/ShopProductGallery';
 import { TypographyText as Text } from '../../components/TypographyText';
 import { useAppSettings } from '../../context/AppSettings';
 import { useShopCart } from '../../context/ShopCart';
 import type { StoreProduct, StoreProductVariant } from '../../data/types';
+import { isPurchasablePricedVariant } from '../../data/productAvailability';
 import { shopifyStorefrontProvider } from '../../data/shopifyStorefrontProvider';
 import { homeColors as palette, spacing } from '../../theme';
 
@@ -24,8 +26,7 @@ function formatPrice(amount: string, currency: string, locale: string) {
 }
 
 function variantIsPurchasable(variant: StoreProductVariant) {
-  const amount = Number(variant.price.amount);
-  return variant.availableForSale && Number.isFinite(amount) && amount > 0;
+  return isPurchasablePricedVariant(variant);
 }
 
 export default function ProductDetailsScreen() {
@@ -34,7 +35,8 @@ export default function ProductDetailsScreen() {
   const { t, locale, country } = useAppSettings();
   const { cart, addToCart } = useShopCart();
   const language = locale === 'ar' ? 'AR' : 'EN';
-  const requestKey = `${productId ?? ''}:${country.flag}:${language}`;
+  const [retryCount, setRetryCount] = useState(0);
+  const requestKey = `${productId ?? ''}:${country.flag}:${language}:${retryCount}`;
   const [result, setResult] = useState<{
     key: string;
     product: StoreProduct | null;
@@ -50,7 +52,9 @@ export default function ProductDetailsScreen() {
       return () => { active = false; };
     }
 
-    shopifyStorefrontProvider.getProductById(productId, country.flag, language).then((result) => {
+    shopifyStorefrontProvider.getProductById(productId, country.flag, language, {
+      refresh: retryCount > 0,
+    }).then((result) => {
       if (active) {
         const preferredVariant = result?.variants.find(variantIsPurchasable) ?? result?.variants[0];
         setResult({
@@ -72,7 +76,7 @@ export default function ProductDetailsScreen() {
       }
     });
     return () => { active = false; };
-  }, [country.flag, language, productId, requestKey]);
+  }, [country.flag, language, productId, requestKey, retryCount]);
 
   const screenState = !productId
     ? {
@@ -125,7 +129,16 @@ export default function ProductDetailsScreen() {
             <Text style={styles.noticeText}>{t('loading')}</Text>
           </View>
         ) : null}
-        {error ? <Text style={styles.errorText}>{`${t('loadError')} ${error.message}`}</Text> : null}
+        {error ? (
+          <View style={[styles.notice, styles.errorNotice]}>
+            <Text style={styles.errorText}>{`${t('loadError')} ${error.message}`}</Text>
+            {productId ? (
+              <Pressable onPress={() => setRetryCount((count) => count + 1)} accessibilityRole="button">
+                <Text style={styles.retryText}>{t('shopRetry')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         {!loading && !error && !product ? (
           <View style={styles.notice}>
             <Text style={styles.noticeText}>{t('shopEmpty')}</Text>
@@ -133,7 +146,11 @@ export default function ProductDetailsScreen() {
         ) : null}
         {product ? (
           <>
-            <ImageGallery photos={product.photos} style={[styles.gallery, { height: galleryHeight }]} />
+            <ShopProductGallery
+              photos={product.photos}
+              style={[styles.gallery, { height: galleryHeight }]}
+              priority="normal"
+            />
             <View style={styles.content}>
               <Text style={styles.eyebrow}>RASAN  /  SHOP</Text>
               <Text variant="display" style={[styles.title, locale === 'ar' && styles.rtlText]}>
@@ -269,8 +286,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: palette.panel,
   },
+  errorNotice: { flexDirection: 'column', alignItems: 'flex-start' },
   noticeText: { color: palette.ivory, fontSize: 11, lineHeight: 17 },
-  errorText: { color: palette.ivory, fontSize: 11, lineHeight: 17, margin: spacing.page },
+  errorText: { color: palette.ivory, fontSize: 11, lineHeight: 17 },
+  retryText: { color: palette.gold, fontSize: 11, fontWeight: '700' },
   rtlText: { textAlign: 'right', writingDirection: 'rtl' },
   rowReverse: { flexDirection: 'row-reverse' },
 });

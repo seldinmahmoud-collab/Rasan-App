@@ -13,10 +13,13 @@
       "expo-image"
     ],
     "ios": {
+      "bundleIdentifier": "com.rasanuae.app",
+      "buildNumber": "1",
       "supportsTablet": true
     },
     "android": {
       "package": "com.rasanuae.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#202522",
         "foregroundImage": "./assets/android-icon-foreground.png",

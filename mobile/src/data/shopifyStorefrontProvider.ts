@@ -7,10 +7,13 @@ import type {
   StoreCollection,
   StoreCartProvider,
   StoreProduct,
+  StoreProductCard,
   StoreProductPage,
   StoreProductVariant,
   StorefrontLanguage,
 } from './types';
+import { isPurchasablePricedVariant } from './productAvailability';
+import { createStorefrontHeaders } from './shopifyStorefrontAuth.mjs';
 
 // Verified from Shopify's /admin redirect for rasanuae.com.
 const defaultStoreDomain = 'vyie0b-1y.myshopify.com';
@@ -19,6 +22,7 @@ const storefrontApiVersion = process.env.EXPO_PUBLIC_SHOPIFY_API_VERSION || '202
 type StorefrontConfiguration = {
   storeDomain: string;
   apiVersion: string;
+  accessToken: string;
 };
 
 type ShopifyImage = { url: string; altText: string | null };
@@ -46,13 +50,24 @@ type ShopifyProductNode = {
   };
   collections: { nodes: { id: string }[] };
 };
+type ShopifyProductCardNode = Pick<
+  ShopifyProductNode,
+  'id' | 'title' | 'description' | 'availableForSale' | 'priceRange'
+> & {
+  featuredImage: ShopifyImage | null;
+  variants: {
+    nodes: {
+      availableForSale: boolean;
+      price: { amount: string };
+    }[];
+  };
+};
 type ShopifyPageInfo = { hasNextPage: boolean; endCursor: string | null };
 type ShopifyCollectionNode = {
   id: string;
   title: string;
   handle: string;
   description: string;
-  image: ShopifyImage | null;
 };
 type ShopifyResponse<T> = {
   data?: T;
@@ -87,8 +102,8 @@ type ShopifyCartMutationPayload = {
   userErrors: { message: string }[];
 };
 type ShopifyCartMutationResponse = Record<string, ShopifyCartMutationPayload>;
-type ShopifyProductConnection = {
-  edges: { cursor: string; node: ShopifyProductNode }[];
+type ShopifyProductCardConnection = {
+  edges: { cursor: string; node: ShopifyProductCardNode }[];
   pageInfo: ShopifyPageInfo;
 };
 type ShopifyCollectionConnection = {
@@ -100,15 +115,46 @@ type ShopifyCollectionsResponse = {
   collections: ShopifyCollectionConnection;
 };
 
-const productFields = `
+const productCardFields = `
+  id
+  title
+  description
+  availableForSale
+  featuredImage {
+    url(transform: { maxWidth: 720, maxHeight: 720, preferredContentType: WEBP })
+    altText
+  }
+  priceRange {
+    minVariantPrice { amount currencyCode }
+    maxVariantPrice { amount currencyCode }
+  }
+  variants(first: 10) {
+    nodes {
+      availableForSale
+      price { amount }
+    }
+  }
+`;
+
+const productDetailsFields = `
   id
   title
   handle
   description
   onlineStoreUrl
   availableForSale
-  featuredImage { url altText }
-  images(first: 10) { edges { node { url altText } } }
+  featuredImage {
+    url(transform: { maxWidth: 1600, maxHeight: 1600, preferredContentType: WEBP })
+    altText
+  }
+  images(first: 10) {
+    edges {
+      node {
+        url(transform: { maxWidth: 1600, maxHeight: 1600, preferredContentType: WEBP })
+        altText
+      }
+    }
+  }
   variants(first: 250) {
     nodes {
       id
@@ -132,7 +178,7 @@ const productByIdQuery = `
     $language: LanguageCode!
   ) @inContext(country: $country, language: $language) {
     localization { country { isoCode } }
-    product(id: $id) { ${productFields} }
+    product(id: $id) { ${productDetailsFields} }
   }
 `;
 
@@ -144,7 +190,7 @@ const productsQuery = `
   ) @inContext(country: $country, language: $language) {
     localization { country { isoCode } }
     products(first: 24, after: $after, sortKey: TITLE) {
-      edges { cursor node { ${productFields} } }
+      edges { cursor node { ${productCardFields} } }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -160,7 +206,7 @@ const collectionProductsQuery = `
     localization { country { isoCode } }
     collection(id: $collectionId) {
       products(first: 24, after: $after, sortKey: TITLE) {
-        edges { cursor node { ${productFields} } }
+        edges { cursor node { ${productCardFields} } }
         pageInfo { hasNextPage endCursor }
       }
     }
@@ -182,7 +228,6 @@ const collectionsQuery = `
           title
           handle
           description
-          image { url altText }
         }
       }
       pageInfo { hasNextPage endCursor }
@@ -264,13 +309,17 @@ const updateCartBuyerIdentityMutation = `
 
 function getStorefrontConfiguration(): StorefrontConfiguration {
   const storeDomain = process.env.EXPO_PUBLIC_SHOPIFY_STORE_DOMAIN?.trim() || defaultStoreDomain;
+  const accessToken = process.env.EXPO_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN?.trim();
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(storeDomain)) {
     throw new Error('EXPO_PUBLIC_SHOPIFY_STORE_DOMAIN must be a hostname without a scheme or path.');
   }
   if (!/^\d{4}-\d{2}$/.test(storefrontApiVersion)) {
     throw new Error('EXPO_PUBLIC_SHOPIFY_API_VERSION must use the YYYY-MM format.');
   }
-  return { storeDomain, apiVersion: storefrontApiVersion };
+  if (!accessToken) {
+    throw new Error('EXPO_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN is required.');
+  }
+  return { storeDomain, apiVersion: storefrontApiVersion, accessToken };
 }
 
 function assertMarketContext(actualCountry: string, requestedCountry: CountryCode) {
@@ -281,30 +330,100 @@ function assertMarketContext(actualCountry: string, requestedCountry: CountryCod
   }
 }
 
+const cacheDurationMs = 90_000;
+const maxCacheEntries = 80;
+const storefrontRequestTimeoutMs = 20_000;
+const storefrontCache = new Map<string, { expiresAt: number; value: unknown }>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+async function requestWithCache<T>(
+  key: string,
+  request: () => Promise<T>,
+  refresh = false,
+): Promise<T> {
+  if (refresh) {
+    storefrontCache.delete(key);
+    inFlightRequests.delete(key);
+  } else {
+    const cached = storefrontCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.value as T;
+    if (cached) storefrontCache.delete(key);
+
+    const pending = inFlightRequests.get(key);
+    if (pending) return pending as Promise<T>;
+  }
+
+  const pending = request();
+  inFlightRequests.set(key, pending);
+  try {
+    const value = await pending;
+    if (inFlightRequests.get(key) === pending) {
+      storefrontCache.set(key, { value, expiresAt: Date.now() + cacheDurationMs });
+      inFlightRequests.delete(key);
+      while (storefrontCache.size > maxCacheEntries) {
+        const oldestKey = storefrontCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        storefrontCache.delete(oldestKey);
+      }
+    }
+    return value;
+  } catch (error) {
+    if (inFlightRequests.get(key) === pending) inFlightRequests.delete(key);
+    throw error;
+  }
+}
+
+function makeStoreProductCard(node: ShopifyProductCardNode): StoreProductCard {
+  return {
+    id: node.id,
+    title: node.title,
+    description: node.description,
+    availableForSale: node.availableForSale && node.variants.nodes.some(isPurchasablePricedVariant),
+    photos: node.featuredImage
+      ? [{ url: node.featuredImage.url, altText: node.featuredImage.altText || node.title }]
+      : [],
+    price: node.priceRange.minVariantPrice,
+    maxPrice: node.priceRange.maxVariantPrice,
+  };
+}
+
 async function storefrontRequest<T>(
   query: string,
   variables: Record<string, unknown>,
 ) {
   const config = getStorefrontConfiguration();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const response = await fetch(`https://${config.storeDomain}/api/${config.apiVersion}/graphql.json`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ query, variables }),
-  });
+  const headers = createStorefrontHeaders(config.accessToken);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), storefrontRequestTimeoutMs);
 
-  if (!response.ok) {
-    throw new Error(`Shopify Storefront API request failed (${response.status}).`);
-  }
+  try {
+    const response = await fetch(`https://${config.storeDomain}/api/${config.apiVersion}/graphql.json`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query, variables }),
+      signal: controller.signal,
+    });
 
-  const result = await response.json() as ShopifyResponse<T>;
-  if (result.errors?.length) {
-    throw new Error(`Shopify Storefront API error: ${result.errors.map((error) => error.message).join('; ')}`);
+    if (!response.ok) {
+      throw new Error(`Shopify Storefront API request failed (${response.status}).`);
+    }
+
+    const result = await response.json() as ShopifyResponse<T>;
+    if (result.errors?.length) {
+      throw new Error(`Shopify Storefront API error: ${result.errors.map((error) => error.message).join('; ')}`);
+    }
+    if (!result.data) {
+      throw new Error('Shopify Storefront API returned an invalid response.');
+    }
+    return result.data;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Shopify Storefront API request timed out. Check your connection and retry.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-  if (!result.data) {
-    throw new Error('Shopify Storefront API returned an invalid response.');
-  }
-  return result.data;
 }
 
 function toStoreProduct(node: ShopifyProductNode, storeDomain: string): StoreProduct {
@@ -398,19 +517,19 @@ async function mutateCart(
 async function getProductPage(
   countryCode: CountryCode,
   language: StorefrontLanguage,
-  options: { collectionId?: string; after?: string } = {},
+  options: { collectionId?: string; after?: string; refresh?: boolean } = {},
 ): Promise<StoreProductPage> {
   const variables = {
     country: countryCode,
     language,
     after: options.after ?? null,
   };
-  let connection: ShopifyProductConnection;
+  let connection: ShopifyProductCardConnection;
 
   if (options.collectionId) {
     const data = await storefrontRequest<{
       localization: { country: { isoCode: string } };
-      collection: { products: ShopifyProductConnection } | null;
+      collection: { products: ShopifyProductCardConnection } | null;
     }>(collectionProductsQuery, { ...variables, collectionId: options.collectionId });
     assertMarketContext(data.localization.country.isoCode, countryCode);
     if (!data.collection) {
@@ -420,62 +539,92 @@ async function getProductPage(
   } else {
     const data = await storefrontRequest<{
       localization: { country: { isoCode: string } };
-      products: ShopifyProductConnection;
+      products: ShopifyProductCardConnection;
     }>(productsQuery, variables);
     assertMarketContext(data.localization.country.isoCode, countryCode);
     connection = data.products;
   }
 
-  const storeDomain = getStorefrontConfiguration().storeDomain;
+  if (
+    connection.pageInfo.hasNextPage
+    && (!connection.pageInfo.endCursor || connection.pageInfo.endCursor === options.after)
+  ) {
+    throw new Error('Shopify returned an invalid product page cursor. Please refresh the catalogue.');
+  }
+
   return {
-    products: connection.edges.map(({ node }) => toStoreProduct(node, storeDomain)),
+    products: connection.edges.map(({ node }) => makeStoreProductCard(node)),
     hasNextPage: connection.pageInfo.hasNextPage,
     endCursor: connection.pageInfo.endCursor,
   };
 }
 
 export const shopifyStorefrontProvider: ProductProvider & StoreCartProvider = {
-  async listCollections(countryCode, language): Promise<StoreCollection[]> {
-    const collections: StoreCollection[] = [];
-    let after: string | null = null;
-    let hasNextPage = true;
-
-    while (hasNextPage) {
-      const result: ShopifyCollectionsResponse = await storefrontRequest<ShopifyCollectionsResponse>(
-        collectionsQuery,
-        { country: countryCode, language, after },
-      );
-      assertMarketContext(result.localization.country.isoCode, countryCode);
-
-      collections.push(...result.collections.edges.map(({ node }) => ({
-        id: node.id,
-        title: node.title,
-        handle: node.handle,
-        description: node.description,
-        image: node.image
-          ? { url: node.image.url, altText: node.image.altText || node.title }
-          : undefined,
-      })));
-      hasNextPage = result.collections.pageInfo.hasNextPage;
-      after = result.collections.pageInfo.endCursor;
-      if (hasNextPage && !after) {
-        throw new Error('Shopify returned an incomplete collection page.');
-      }
+  clearCatalogCache(countryCode, language) {
+    const prefixes = [
+      `catalog:${countryCode}:${language}:`,
+      `product:${countryCode}:${language}:`,
+    ];
+    for (const key of storefrontCache.keys()) {
+      if (prefixes.some((prefix) => key.startsWith(prefix))) storefrontCache.delete(key);
     }
-
-    return collections;
+    for (const key of inFlightRequests.keys()) {
+      if (prefixes.some((prefix) => key.startsWith(prefix))) inFlightRequests.delete(key);
+    }
   },
 
-  listProducts: getProductPage,
+  listCollections(countryCode, language, options = {}): Promise<StoreCollection[]> {
+    const key = `catalog:${countryCode}:${language}:collections`;
+    return requestWithCache(key, async () => {
+      const collections: StoreCollection[] = [];
+      let after: string | null = null;
+      let hasNextPage = true;
+      const seenCursors = new Set<string>();
 
-  async getProductById(id, countryCode, language): Promise<StoreProduct | null> {
-    const data = await storefrontRequest<{
-      localization: { country: { isoCode: string } };
-      product: ShopifyProductNode | null;
-    }>(productByIdQuery, { id, country: countryCode, language });
-    assertMarketContext(data.localization.country.isoCode, countryCode);
-    if (!data.product) return null;
-    return toStoreProduct(data.product, getStorefrontConfiguration().storeDomain);
+      while (hasNextPage) {
+        const result: ShopifyCollectionsResponse = await storefrontRequest<ShopifyCollectionsResponse>(
+          collectionsQuery,
+          { country: countryCode, language, after },
+        );
+        assertMarketContext(result.localization.country.isoCode, countryCode);
+
+        collections.push(...result.collections.edges.map(({ node }) => ({
+          id: node.id,
+          title: node.title,
+          handle: node.handle,
+          description: node.description,
+        })));
+        hasNextPage = result.collections.pageInfo.hasNextPage;
+        after = result.collections.pageInfo.endCursor;
+        if (hasNextPage && !after) {
+          throw new Error('Shopify returned an incomplete collection page.');
+        }
+        if (hasNextPage && after && seenCursors.has(after)) {
+          throw new Error('Shopify returned a repeated collection page cursor.');
+        }
+        if (after) seenCursors.add(after);
+      }
+
+      return collections;
+    }, options.refresh);
+  },
+
+  listProducts(countryCode, language, options = {}): Promise<StoreProductPage> {
+    const key = `catalog:${countryCode}:${language}:products:${options.collectionId ?? 'all'}:${options.after ?? 'first'}`;
+    return requestWithCache(key, () => getProductPage(countryCode, language, options), options.refresh);
+  },
+
+  getProductById(id, countryCode, language, options = {}): Promise<StoreProduct | null> {
+    const key = `product:${countryCode}:${language}:${id}`;
+    return requestWithCache(key, async () => {
+      const data = await storefrontRequest<{
+        localization: { country: { isoCode: string } };
+        product: ShopifyProductNode | null;
+      }>(productByIdQuery, { id, country: countryCode, language });
+      assertMarketContext(data.localization.country.isoCode, countryCode);
+      if (!data.product) return null;
+      return toStoreProduct(data.product, getStorefrontConfiguration().storeDomain);
+    }, options.refresh);
   },
 
   createCart(variantId: string, countryCode: CountryCode): Promise<StoreCart> {

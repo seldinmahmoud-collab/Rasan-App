@@ -38,7 +38,9 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test:release-config": "node --test tests/releaseConfig.test.mjs",
+    "test:account-deletion": "node --test tests/accountDeletion.test.mjs"
   },
   "private": true
 }

@@ -15,8 +15,11 @@ expo-env.d.ts
 *.jks
 *.p8
 *.p12
+*.pfx
+*.keystore
 *.key
 *.mobileprovision
+credentials.json
 
 # Metro
 .metro-health-check*
@@ -43,3 +46,15 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local screenshots; retained in the workspace but not included in source control.
+assets/Screenshot_20260918_011456_com_hihonor_photos_SinglePhotoActivity.jpg
+assets/Screenshot_20261101_163653_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163705_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163711_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163716_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163725_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163730_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163736_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163742_com_openai_chatgpt_MainActivity.jpg
+assets/Screenshot_20261101_163747_com_openai_chatgpt_MainActivity.jpg

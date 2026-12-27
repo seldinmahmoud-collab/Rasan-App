@@ -1,17 +1,9 @@
 import { createContext, PropsWithChildren, useContext, useState } from 'react';
-import type { CountryCode } from '../data/types';
+import { marketplaceCountries } from '../data/marketplaceCountries';
+import type { Country } from '../data/marketplaceCountries';
 
 export type Locale = 'en' | 'ar';
-export type Country = { name: string; flag: CountryCode };
-
-const countries: Country[] = [
-  { name: 'United Arab Emirates', flag: 'AE' },
-  { name: 'Saudi Arabia', flag: 'SA' },
-  { name: 'Qatar', flag: 'QA' },
-  { name: 'Bahrain', flag: 'BH' },
-  { name: 'Kuwait', flag: 'KW' },
-  { name: 'Oman', flag: 'OM' },
-];
+export type { Country } from '../data/marketplaceCountries';
 
 const messages = {
   en: {
@@ -32,14 +24,47 @@ const messages = {
     shopifyCatalog: 'Shopify collection', guestProfile: 'Guest profile',
     profileNotConnected: 'Sign-in and profile details are not connected.',
     accountDemoNotice: 'Your RASAN account information is not connected in this demo.',
+    customerProfile: 'Customer profile', fullName: 'Full name', phoneNumber: 'Phone number',
+    city: 'City', registeredEmail: 'Registered email', updateProfile: 'Save profile',
+    profileUpdatedTitle: 'Profile saved', profileUpdated: 'Your profile has been updated.',
+    profileLoadError: 'We could not load your profile. Check that the customer profile migration is applied, then try again.',
+    profileUpdateError: 'We could not save your profile. Please try again.',
+    profileMigrationRequired: 'Customer profiles are not set up yet. Apply the customer profile SQL migration in Supabase.',
+    fullNameRequired: 'Enter your full name (2 to 100 characters).',
+    phoneInvalid: 'Enter a valid phone number, or leave this field blank.',
+    cityTooLong: 'City must be 100 characters or fewer.',
+    selectProfileCountry: 'Select your country',
     membership: 'Membership', membershipUnavailable: 'No membership connected',
     membershipNotConnected: 'Membership details will appear here when an account is connected.',
+    membershipGold: 'Gold membership', membershipGoldDescription: 'Free customer membership · assigned by default.',
+    membershipReadOnly: 'Membership tiers are managed by RASAN administrators.',
     notConnected: 'Not connected', comingSoon: 'Coming soon', accountServices: 'Your RASAN',
     savedHorses: 'Saved horses', enquiries: 'Enquiries', sellerAccess: 'Seller access',
     accountFeatureNote: 'This feature is not connected to an account.',
     sellerAccessNote: 'Seller tools are not available in this demo.',
     settings: 'Settings', changeMarket: 'Change',
     accountServicesNotConnected: 'Saved horses, enquiries, and seller tools require connected account services.',
+    privacyAndAccount: 'Privacy & account',
+    privacyPolicy: 'Privacy Policy',
+    termsConditions: 'Terms & Conditions',
+    legalLinkHint: 'Opens the owner-provided page.',
+    legalLinkUnavailableTitle: 'Link not available',
+    legalLinkUnavailable: 'RASAN has not configured this page yet.',
+    legalLinkOpenErrorTitle: 'Could not open page',
+    legalLinkOpenError: 'The page could not be opened. Please try again later.',
+    deleteAccount: 'Delete account',
+    deleteAccountRequestNote: 'Submit a request for review. This does not immediately delete your account.',
+    accountDeletionSignInTitle: 'Sign in required',
+    accountDeletionSignInBody: 'Sign in to submit an account-deletion request.',
+    accountDeletionConfirmTitle: 'Request account deletion?',
+    accountDeletionConfirmBody: 'This sends a request for RASAN review only. Your account remains active, and no account data or records will be deleted now.',
+    accountDeletionConfirmAction: 'Submit request',
+    cancel: 'Cancel',
+    accountDeletionSubmitting: 'Submitting request…',
+    accountDeletionErrorTitle: 'Could not confirm request',
+    accountDeletionError: 'We could not confirm whether your request was submitted. Your account and records have not been deleted. You can safely try again; pending requests are deduplicated.',
+    accountDeletionSuccessTitle: 'Request submitted',
+    accountDeletionSuccess: 'Your request was submitted for review. Your account is still active; no account or records have been deleted.',
     community: 'COMMUNITY',
     welcomeSupportingText: 'Exceptional horses. Trusted connections. A new equestrian experience.',
     enterRasan: 'Enter Rasan', signIn: 'Sign In', joinRasan: 'Join Rasan',
@@ -129,14 +154,47 @@ const messages = {
     shopifyCatalog: 'مجموعة Shopify', guestProfile: 'ملف زائر',
     profileNotConnected: 'تسجيل الدخول وتفاصيل الملف الشخصي غير متصلة.',
     accountDemoNotice: 'معلومات حسابك في راسان غير متصلة في هذه النسخة التجريبية.',
+    customerProfile: 'الملف الشخصي للعميل', fullName: 'الاسم الكامل', phoneNumber: 'رقم الهاتف',
+    city: 'المدينة', registeredEmail: 'البريد الإلكتروني المسجل', updateProfile: 'حفظ الملف الشخصي',
+    profileUpdatedTitle: 'تم حفظ الملف الشخصي', profileUpdated: 'تم تحديث ملفك الشخصي.',
+    profileLoadError: 'تعذر تحميل ملفك الشخصي. تحقق من تطبيق ترحيل ملفات العملاء في Supabase ثم حاول مجدداً.',
+    profileUpdateError: 'تعذر حفظ ملفك الشخصي. يرجى المحاولة مرة أخرى.',
+    profileMigrationRequired: 'لم يتم إعداد ملفات العملاء بعد. طبّق ترحيل ملفات العملاء في محرر SQL في Supabase.',
+    fullNameRequired: 'أدخل اسمك الكامل (من حرفين إلى 100 حرف).',
+    phoneInvalid: 'أدخل رقم هاتف صحيحاً أو اترك الحقل فارغاً.',
+    cityTooLong: 'يجب ألا يتجاوز اسم المدينة 100 حرف.',
+    selectProfileCountry: 'اختر بلدك',
     membership: 'العضوية', membershipUnavailable: 'لا توجد عضوية متصلة',
     membershipNotConnected: 'ستظهر تفاصيل العضوية هنا عند ربط حساب.',
+    membershipGold: 'عضوية ذهبية', membershipGoldDescription: 'عضوية عملاء مجانية · تُمنح افتراضياً.',
+    membershipReadOnly: 'يدير مسؤولو راسان فئات العضوية.',
     notConnected: 'غير متصل', comingSoon: 'قريباً', accountServices: 'خدمات راسان',
     savedHorses: 'الخيل المحفوظة', enquiries: 'الاستفسارات', sellerAccess: 'بوابة البائع',
     accountFeatureNote: 'هذه الميزة غير متصلة بحساب.',
     sellerAccessNote: 'أدوات البائع غير متاحة في هذه النسخة التجريبية.',
     settings: 'الإعدادات', changeMarket: 'تغيير',
     accountServicesNotConnected: 'تتطلب الخيل المحفوظة والاستفسارات وأدوات البائع خدمات حساب متصلة.',
+    privacyAndAccount: 'الخصوصية والحساب',
+    privacyPolicy: 'سياسة الخصوصية',
+    termsConditions: 'الشروط والأحكام',
+    legalLinkHint: 'يفتح الصفحة التي توفرها راسان.',
+    legalLinkUnavailableTitle: 'الرابط غير متاح',
+    legalLinkUnavailable: 'لم تُعدّ راسان هذه الصفحة بعد.',
+    legalLinkOpenErrorTitle: 'تعذر فتح الصفحة',
+    legalLinkOpenError: 'تعذر فتح الصفحة. يرجى المحاولة لاحقاً.',
+    deleteAccount: 'حذف الحساب',
+    deleteAccountRequestNote: 'إرسال طلب للمراجعة. لن يؤدي ذلك إلى حذف حسابك فوراً.',
+    accountDeletionSignInTitle: 'يلزم تسجيل الدخول',
+    accountDeletionSignInBody: 'سجّل الدخول لإرسال طلب حذف الحساب.',
+    accountDeletionConfirmTitle: 'هل تريد طلب حذف الحساب؟',
+    accountDeletionConfirmBody: 'سيُرسل هذا طلباً لمراجعة راسان فقط. سيظل حسابك نشطاً ولن تُحذف أي بيانات أو سجلات الآن.',
+    accountDeletionConfirmAction: 'إرسال الطلب',
+    cancel: 'إلغاء',
+    accountDeletionSubmitting: 'جارٍ إرسال الطلب…',
+    accountDeletionErrorTitle: 'تعذر تأكيد الطلب',
+    accountDeletionError: 'تعذر تأكيد ما إذا كان طلبك قد أُرسل. لم يُحذف حسابك أو سجلاتك. يمكنك المحاولة بأمان مرة أخرى؛ فالطلبات المعلّقة لا تتكرر.',
+    accountDeletionSuccessTitle: 'تم إرسال الطلب',
+    accountDeletionSuccess: 'تم إرسال طلبك للمراجعة. لا يزال حسابك نشطاً ولم تُحذف أي بيانات أو سجلات.',
     community: 'المجتمع',
     welcomeSupportingText: 'خيل استثنائي. وروابط موثوقة. وتجربة فروسية جديدة.',
     enterRasan: 'ادخل إلى راسان', signIn: 'تسجيل الدخول', joinRasan: 'انضم إلى راسان',
@@ -214,7 +272,7 @@ type MessageKey = keyof typeof messages.en;
 type SettingsValue = {
   locale: Locale;
   country: Country;
-  countries: Country[];
+  countries: readonly Country[];
   setLocale: (locale: Locale) => void;
   setCountry: (country: Country) => void;
   t: (key: MessageKey) => string;
@@ -224,11 +282,11 @@ const SettingsContext = createContext<SettingsValue | null>(null);
 
 export function AppSettingsProvider({ children }: PropsWithChildren) {
   const [locale, setLocale] = useState<Locale>('en');
-  const [country, setCountry] = useState(countries[0]);
+  const [country, setCountry] = useState(marketplaceCountries[0]);
   const t = (key: MessageKey) => messages[locale][key];
 
   return (
-    <SettingsContext.Provider value={{ locale, country, countries, setLocale, setCountry, t }}>
+    <SettingsContext.Provider value={{ locale, country, countries: marketplaceCountries, setLocale, setCountry, t }}>
       {children}
     </SettingsContext.Provider>
   );

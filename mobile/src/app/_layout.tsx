@@ -15,6 +15,8 @@ import { NotoSansArabic_500Medium } from '@expo-google-fonts/noto-sans-arabic/50
 import { NotoSansArabic_600SemiBold } from '@expo-google-fonts/noto-sans-arabic/600SemiBold';
 import { NotoSansArabic_700Bold } from '@expo-google-fonts/noto-sans-arabic/700Bold';
 import { AppSettingsProvider } from '../context/AppSettings';
+import { AuthProvider } from '../context/AuthContext';
+import { RoleProvider } from '../context/RoleContext';
 import { ShopCartProvider } from '../context/ShopCart';
 import { colors } from '../theme';
 
@@ -44,17 +46,28 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AppSettingsProvider>
-        <ShopCartProvider>
-          <StatusBar style="light" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ivory } }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="welcome" />
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="horses/[id]" options={{ presentation: 'card' }} />
-            <Stack.Screen name="product/[id]" options={{ presentation: 'card' }} />
-            <Stack.Screen name="cart" options={{ presentation: 'card' }} />
-          </Stack>
-        </ShopCartProvider>
+        <AuthProvider>
+          <RoleProvider>
+            <ShopCartProvider>
+              <StatusBar style="light" />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ivory } }}>
+                <Stack.Screen name="index" />
+                <Stack.Screen name="welcome" />
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="auth/login" />
+                <Stack.Screen name="auth/register" />
+                <Stack.Screen name="auth/forgot-password" />
+                <Stack.Screen name="auth/callback" />
+                <Stack.Screen name="auth/reset-password" />
+                <Stack.Screen name="seller" />
+                <Stack.Screen name="admin" />
+                <Stack.Screen name="horses/[id]" options={{ presentation: 'card' }} />
+                <Stack.Screen name="product/[id]" options={{ presentation: 'card' }} />
+                <Stack.Screen name="cart" options={{ presentation: 'card' }} />
+              </Stack>
+            </ShopCartProvider>
+          </RoleProvider>
+        </AuthProvider>
       </AppSettingsProvider>
     </SafeAreaProvider>
   );
